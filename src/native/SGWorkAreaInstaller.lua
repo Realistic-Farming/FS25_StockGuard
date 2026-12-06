@@ -50,11 +50,22 @@
 
 SGWorkAreaInstaller = SGWorkAreaInstaller or {}
 local I = SGWorkAreaInstaller
+I.logged = I.logged or {}
 
 --- Capture a call's returns WITH their exact count, which a `{ f() }` table
 --- constructor cannot do when the last value is nil.
 local function packn(...)
     return select("#", ...), { ... }
+end
+
+--- The bracket runs once per work area per update while the tool works, so a fault
+--- that stays would print a line on every call. Log once per key, as the sowing
+--- bracket does (SGGroundArea.lua). The keys belong to this module, so every user of
+--- bracketFactory shares them (today only the cutter's processCutterArea, SGHarvestCapture).
+local function logOnce(key, msg)
+    if I.logged[key] then return end
+    I.logged[key] = true
+    print("[StockGuard] work-area bracket: " .. msg .. "; logged once")
 end
 
 --- Wrap the captured processing pointer of every matching work area on one
@@ -165,7 +176,7 @@ function I.bracketFactory(onOpen, onClose)
                 if okOpen then
                     token = result
                 else
-                    print("[StockGuard] work-area bracket: open failed (" .. tostring(result) .. ")")
+                    logOnce("open", "open failed (" .. tostring(result) .. ")")
                 end
             end
 
@@ -176,7 +187,7 @@ function I.bracketFactory(onOpen, onClose)
             if onClose ~= nil then
                 local okClose, err = pcall(onClose, token, ok, vehicleSelf, workArea, dt, unpack(r, 2, n))
                 if not okClose then
-                    print("[StockGuard] work-area bracket: close failed (" .. tostring(err) .. ")")
+                    logOnce("close", "close failed (" .. tostring(err) .. ")")
                 end
             end
 
