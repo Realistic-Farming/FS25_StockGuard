@@ -64,6 +64,7 @@ S.KEY = { LOAD = "removeFillLevel", UNLOAD = "addFillLevelFromTool" }
 S.FX_EPSILON = 0.001
 -- Tolerance for a setter that clamps exactly to the requested bound.
 S.BOUND_EPSILON = 1e-6
+S.logged = S.logged or {}
 
 -- FILE-SCOPE baseline, kept for the process: a later foreign replacement is never
 -- recaptured as native.
@@ -85,6 +86,17 @@ end
 
 local function packn(...)
     return select("#", ...), { ... }
+end
+
+--- The station adapter, sale and load brackets run on each call of a station method,
+--- and a trailer that unloads calls its station on each update tick
+--- (Dischargeable:onUpdateTick, through discharge and dischargeToObject). So a hook
+--- fault that stays would print a line on every call. Log once per key, as the
+--- sowing bracket does (SGGroundArea.lua).
+local function logOnce(key, msg)
+    if S.logged[key] then return end
+    S.logged[key] = true
+    print("[StockGuard] " .. msg .. "; logged once")
 end
 
 --- A hooks table from what the caller passed: a bare function is the failure hook.
@@ -124,11 +136,11 @@ local function bracketed(fn, hooks, kind)
     return function(self, ...)
         local token
         local okOpen, result = pcall(hooks.open, self, kind)
-        if okOpen then token = result else print("[StockGuard] station adapter: open failed (" .. tostring(result) .. ")") end
+        if okOpen then token = result else logOnce("station:open:" .. tostring(kind), "station adapter: " .. tostring(kind) .. " open failed (" .. tostring(result) .. ")") end
         local n, r = packn(pcall(fn, self, ...))
         if token ~= nil and hooks.close ~= nil then
             local okClose, err = pcall(hooks.close, token)
-            if not okClose then print("[StockGuard] station adapter: close failed (" .. tostring(err) .. ")") end
+            if not okClose then logOnce("station:close:" .. tostring(kind), "station adapter: " .. tostring(kind) .. " close failed (" .. tostring(err) .. ")") end
         end
         if not r[1] then error(r[2], 0) end
         return unpack(r, 2, n)
@@ -140,7 +152,7 @@ end
 local function fail(onFailure, station, kind, reason)
     if onFailure ~= nil then
         local ok, err = pcall(onFailure, station, kind, reason)
-        if not ok then print("[StockGuard] station adapter: failure observer failed (" .. tostring(err) .. ")") end
+        if not ok then logOnce("station:failureObserver:" .. tostring(kind), "station adapter: " .. tostring(kind) .. " failure observer failed (" .. tostring(err) .. ")") end
     end
 end
 
@@ -314,13 +326,13 @@ function S.installSaleBracket(station, hooks)
         local token
         if hooks.saleOpen ~= nil then
             local okOpen, result = pcall(hooks.saleOpen, self)
-            if okOpen then token = result else print("[StockGuard] sale bracket: open failed (" .. tostring(result) .. ")") end
+            if okOpen then token = result else logOnce("sale:open", "sale bracket: open failed (" .. tostring(result) .. ")") end
         end
         local fn = raws.addFillLevelFromTool or classMethod(self, "addFillLevelFromTool")
         local n, r = packn(pcall(fn, self, ...))
         if token ~= nil and hooks.saleClose ~= nil then
             local okClose, err = pcall(hooks.saleClose, token)
-            if not okClose then print("[StockGuard] sale bracket: close failed (" .. tostring(err) .. ")") end
+            if not okClose then logOnce("sale:close", "sale bracket: close failed (" .. tostring(err) .. ")") end
         end
         if not r[1] then error(r[2], 0) end
         return unpack(r, 2, n)
@@ -331,13 +343,13 @@ function S.installSaleBracket(station, hooks)
         local phase
         if hooks.phaseEnter ~= nil then
             local okEnter, result = pcall(hooks.phaseEnter, self, farmId, fillDelta, fillTypeIndex, toolType, extraAttributes)
-            if okEnter then phase = result else print("[StockGuard] sale bracket: phase entry failed (" .. tostring(result) .. ")") end
+            if okEnter then phase = result else logOnce("sale:phaseEnter", "sale bracket: phase entry failed (" .. tostring(result) .. ")") end
         end
         local fn = raws.sellFillType or classMethod(self, "sellFillType")
         local n, r = packn(pcall(fn, self, farmId, fillDelta, fillTypeIndex, toolType, extraAttributes, ...))
         if phase ~= nil and hooks.phaseExit ~= nil then
             local okExit, err = pcall(hooks.phaseExit, phase, r[1])
-            if not okExit then print("[StockGuard] sale bracket: phase exit failed (" .. tostring(err) .. ")") end
+            if not okExit then logOnce("sale:phaseExit", "sale bracket: phase exit failed (" .. tostring(err) .. ")") end
         end
         if not r[1] then error(r[2], 0) end
         return unpack(r, 2, n)
@@ -406,13 +418,13 @@ function S.installLoadBracket(station, hooks)
         local token
         if hooks.loadOpen ~= nil then
             local okOpen, result = pcall(hooks.loadOpen, self, fillableObject, fillUnitIndex, fillTypeIndex, fillDelta, toolType)
-            if okOpen then token = result else print("[StockGuard] load bracket: open failed (" .. tostring(result) .. ")") end
+            if okOpen then token = result else logOnce("load:open", "load bracket: open failed (" .. tostring(result) .. ")") end
         end
         local fn = raw or classMethod(self, key)
         local n, r = packn(pcall(fn, self, fillableObject, fillUnitIndex, fillTypeIndex, fillDelta, fillInfo, toolType, ...))
         if token ~= nil and hooks.loadClose ~= nil then
             local okClose, err = pcall(hooks.loadClose, token, r[1])
-            if not okClose then print("[StockGuard] load bracket: close failed (" .. tostring(err) .. ")") end
+            if not okClose then logOnce("load:close", "load bracket: close failed (" .. tostring(err) .. ")") end
         end
         if not r[1] then error(r[2], 0) end
         return unpack(r, 2, n)
