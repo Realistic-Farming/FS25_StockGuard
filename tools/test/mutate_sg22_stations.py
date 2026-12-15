@@ -307,8 +307,8 @@ MUTATIONS = [
   [("            rawset(station, key, sell.raws[key])", "            local _ = key", 1)],
   "teardown leaves the sale bracket in the station's slots"),
  ("H5-sale-phase-error-swallowed", SA,
-  [("            if not okExit then print(\"[StockGuard] sale bracket: phase exit failed (\" .. tostring(err) .. \")\") end\n        end\n        if not r[1] then error(r[2], 0) end",
-    "            if not okExit then print(\"[StockGuard] sale bracket: phase exit failed (\" .. tostring(err) .. \")\") end\n        end", 1)],
+  [("            if not okExit then logOnce(\"sale:phaseExit\", \"sale bracket: phase exit failed (\" .. tostring(err) .. \")\") end\n        end\n        if not r[1] then error(r[2], 0) end",
+    "            if not okExit then logOnce(\"sale:phaseExit\", \"sale bracket: phase exit failed (\" .. tostring(err) .. \")\") end\n        end", 1)],
   "an error inside the paid phase disappears"),
 
  # ── the engine model's fidelity ────────────────────────────────────────────
