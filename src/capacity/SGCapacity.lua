@@ -123,6 +123,7 @@ function SGCapacity.new()
     self.phase = SGCapacity.PHASE_LOADING
     self.reasonCode = nil
     self.offending = nil
+    self.removedTypes = nil
     self.widthBits = nil                 -- the width this controller last owned/froze
     self.externalStartupFloor = nil      -- captured before SG-6 growth, kept across unload
     self.ownGrowth = nil
@@ -279,6 +280,7 @@ function SGCapacity:onEpochReset(currentWidth, setWidth)
     end
     self.phase = SGCapacity.PHASE_LOADING
     self.reasonCode, self.offending = nil, nil
+    self.removedTypes = nil
     self.ownGrowth = nil
     self.registeredCount, self.names, self.profile = nil, nil, nil
     self.groundSignature, self.groundInitialized = nil, false
@@ -452,7 +454,17 @@ function SGCapacity:prepareGround(heightManager, fillManager, channels, savedAcc
             -- this very type. Keep stopping: that is what this guard is for. Reported
             -- distinctly from a moved index, because merging the two is what made a
             -- removed type look like a corrupted mapping.
-            if current == nil then return self:fail("SAVED_MAPPING_REMOVED", lname) end
+            if current == nil then
+                -- Every type that went, not only the first the loop meets, so the notice can name
+                -- them all (issue #81). Sorted, so the one `offending` names is the same on every run.
+                local gone = {}
+                for savedName in pairs(saved) do
+                    if byLower[savedName] == nil then gone[#gone + 1] = savedName end
+                end
+                table.sort(gone)
+                self.removedTypes = gone
+                return self:fail("SAVED_MAPPING_REMOVED", gone[1] or lname)
+            end
             -- PRESENT but moved: safe, and expected. An index is a position, not an
             -- identity: loadDensityMapHeightTypeFromXML calls sortHeightTypes at :221
             -- on every registration and it renumbers all of them (:184-193), so any
@@ -574,7 +586,36 @@ end
 -- =========================================================
 -- Notices and completion
 -- =========================================================
+-- A text from the mod's l10n, or `default` when the key is missing. The engine answers a missing
+-- key with "Missing '<key>' in l10n<lang>.xml", not with the key itself, so that marker counts as
+-- missing too: a language file that has no text for a new key shows the default.
+local function l10nOr(key, default)
+    local text = (g_i18n ~= nil and g_i18n:getText(key)) or key
+    if text == key or text == "" or string.sub(text, 1, 9) == "Missing '" then return default end
+    return text
+end
+
+SGCapacity.REMOVED_NAMES_SHOWN = 12
+SGCapacity.REMOVED_DEFAULT_TEXT = "StockGuard stopped loading this save. It holds material types that no installed mod provides any more: %s. This usually means a mod that adds material types was removed from this career. Add that mod back to load the save. StockGuard stops here on purpose: the game would otherwise convert the saved heaps of the missing types and could misread or lose them."
+
+--- The notice for a save whose material types are not all provided any more (issue #81): it names
+--- the types that went and says what to do, instead of a bare reason code.
+function SGCapacity:removedNotice()
+    local names = self.removedTypes
+    if type(names) ~= "table" or #names == 0 then names = { tostring(self.offending or "?") } end
+    local shown = {}
+    for i, n in ipairs(names) do
+        if i > SGCapacity.REMOVED_NAMES_SHOWN then shown[#shown + 1] = "..." break end
+        shown[#shown + 1] = string.upper(tostring(n))
+    end
+    local list = table.concat(shown, ", ")
+    local ok, text = pcall(string.format, l10nOr("sg6_capacity_removed", SGCapacity.REMOVED_DEFAULT_TEXT), list)
+    if not ok then text = string.format(SGCapacity.REMOVED_DEFAULT_TEXT, list) end
+    return text
+end
+
 function SGCapacity:noticeText()
+    if self.reasonCode == "SAVED_MAPPING_REMOVED" then return self:removedNotice() end
     local key = "sg6_capacity_refused"
     local text = (g_i18n ~= nil and g_i18n:getText(key)) or key
     if text == key or text == "" then text = "StockGuard could not arrange material capacity for this session: %s. Loading stops so no goods are misread." end
